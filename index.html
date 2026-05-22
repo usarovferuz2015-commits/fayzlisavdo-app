@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Fayzli Savdo - Dinamik Katalog</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+        .page { display: none; }
+        .page.active { display: block; }
+    </style>
+</head>
+<body class="bg-gray-100 pb-24 text-gray-800">
+
+    <div id="home-page" class="page active">
+        <div class="sticky top-0 bg-white p-3 shadow-xs z-50">
+            <div class="flex items-center bg-gray-100 rounded-lg px-3 py-2">
+                <i class="fa-solid fa-magnifying-glass text-gray-400 mr-2"></i>
+                <input type="text" placeholder="Mahsulotlarni qidirish..." class="w-full bg-transparent outline-none text-sm">
+            </div>
+        </div>
+        <div class="p-3">
+            <div class="bg-linear-to-r from-purple-600 to-indigo-600 rounded-xl p-4 text-white h-32 flex flex-col justify-between">
+                <div>
+                    <span class="bg-amber-400 text-black text-[10px] font-bold px-1.5 py-0.5 rounded-sm uppercase">Yangi</span>
+                    <h2 class="text-base font-bold mt-1">Kattaqo'rg'on Onlayn Bozori</h2>
+                </div>
+                <span class="text-xs">Uch oydan so'ng oylik obuna tizimi ishlaydi! →</span>
+            </div>
+        </div>
+        <div class="p-4 text-center text-sm text-gray-400">Dinamik katalog sinovi. Pastdagi "Katalog" tugmasini bosing.</div>
+    </div>
+
+    <div id="catalog-page" class="page px-4 pt-4">
+        <div id="main-catalog">
+            <h2 class="font-bold text-xl mb-4 text-gray-900">Katalog</h2>
+            <div id="loading-status" class="text-center py-6 text-gray-400 text-sm">
+                <i class="fa-solid fa-spinner animate-spin mr-2"></i> Supabase'dan yuklanmoqda...
+            </div>
+            <div class="bg-white rounded-xl divide-y divide-gray-100 shadow-xs overflow-hidden hidden" id="catalog-list-container">
+                </div>
+        </div>
+
+        <div id="sub-catalog" class="hidden">
+            <button onclick="backToMainCatalog()" class="mb-4 text-sm text-purple-700 font-semibold flex items-center gap-1">
+                <i class="fa-solid fa-chevron-left text-xs"></i> Orqaga (Katalog)
+            </button>
+            <h3 id="sub-catalog-title" class="font-bold text-lg mb-3 text-gray-900"></h3>
+            <div class="bg-white rounded-xl divide-y divide-gray-100 shadow-xs overflow-hidden" id="sub-catalog-list">
+                </div>
+        </div>
+    </div>
+
+    <div class="fixed bottom-0 left-0 right-0 bg-white border-t border-gray-200 py-2 px-4 shadow-lg flex justify-between items-center z-50">
+        <button onclick="switchPage('home-page', this)" class="nav-btn flex flex-col items-center text-purple-700 font-semibold flex-1">
+            <i class="fa-solid fa-house text-lg mb-0.5"></i><span class="text-[10px]">Bosh sahifa</span>
+        </button>
+        <button onclick="switchPage('catalog-page', this)" class="nav-btn flex flex-col items-center text-gray-400 flex-1">
+            <i class="fa-solid fa-list text-lg mb-0.5"></i><span class="text-[10px]">Katalog</span>
+        </button>
+    </div>
+
+    <script>
+        // 1. Supabase-ni sozlash
+        const SUPABASE_URL = 'https://yordpjddgqhcljdawqql.supabase.co';       // O'zingiznikini qo'ying
+        const SUPABASE_ANON_KEY = 'sb_secret_5oF2rQH7cUErHZKR7W7Fbw__2oq08lj
+';   // O'zingiznikini qo'ying
+        const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+        let globalCategoriesData = []; // Bazadan kelgan ma'lumotlarni saqlash uchun kesh
+
+        // 2. Sahifa ochilganda Supabase dan ma'lumotlarni o'qish
+        async function loadCatalogFromSupabase() {
+            try {
+                // Faqat faol bo'lgan kategoriyalar va ularning ichki bo'limlarini o'qiymiz
+                const { data: cats, error } = await supabase
+                    .from('categories')
+                    .select('*, subcategories(*)')
+                    .eq('is_active', true)
+                    .order('sort_order', { ascending: true });
+
+                if (error) throw error;
+
+                globalCategoriesData = cats; // Ma'lumotlarni saqlab qo'yamiz
+                renderMainCatalog();
+
+            } catch (err) {
+                document.getElementById('loading-status').innerHTML = `<span class="text-red-500">❌ Xatolik yuz berdi: ${err.message}</span>`;
+            }
+        }
+
+        // 3. Asosiy Katalogni Ekranga chiqarish
+        function renderMainCatalog() {
+            const loadingStatus = document.getElementById('loading-status');
+            const container = document.getElementById('catalog-list-container');
+            
+            loadingStatus.classList.add('hidden');
+            container.classList.remove('hidden');
+            container.innerHTML = '';
+
+            if (globalCategoriesData.length === 0) {
+                container.innerHTML = '<div class="p-4 text-center text-gray-400 text-sm">Hozircha faol bo\'limlar yo\'q.</div>';
+                return;
+            }
+
+            globalCategoriesData.forEach(cat => {
+                container.innerHTML += `
+                    <div onclick="openSubCatalog(${cat.id})" class="p-3.5 flex items-center justify-between hover:bg-gray-50 active:bg-gray-100 cursor-pointer transition-colors">
+                        <span class="text-sm font-semibold flex items-center">
+                            <i class="fa-solid ${cat.icon || 'fa-tag'} mr-3.5 text-base w-6 text-center text-purple-600"></i> ${cat.name}
+                        </span>
+                        <i class="fa-solid fa-chevron-right text-gray-300 text-xs"></i>
+                    </div>
+                `;
+            });
+        }
+
+        // 4. Ichki bo'limlarni ochish (Bosilganda)
+        function openSubCatalog(categoryId) {
+            // Tegishli kategoriyani global keshdan qidirib topamiz
+            const category = globalCategoriesData.find(c => c.id === categoryId);
+            if (!category) return;
+
+            document.getElementById('main-catalog').classList.add('hidden');
+            const subSection = document.getElementById('sub-catalog');
+            subSection.classList.remove('hidden');
+            
+            document.getElementById('sub-catalog-title').innerText = category.name;
+            
+            const subList = document.getElementById('sub-catalog-list');
+            subList.innerHTML = '';
+
+            const subs = category.subcategories || [];
+            // Ilovada faqat faol bo'lgan kichik bo'limlarni ko'rsatamiz
+            const activeSubs = subs.filter(s => s.is_active === true).sort((a, b) => a.sort_order - b.sort_order);
+
+            if (activeSubs.length === 0) {
+                subList.innerHTML = '<div class="p-4 text-center text-gray-400 text-sm">Ushbu bo\'limda ichki guruhlar yo\'q.</div>';
+                return;
+            }
+
+            // "Barchasi" tugmasini dinamik qo'shish
+            subList.innerHTML += `
+                <div onclick="alert('"${category.name}" bo\\'limidagi barcha tovarlar chiqariladi')" class="p-3.5 text-sm font-semibold text-purple-700 hover:bg-gray-50 active:bg-gray-100 cursor-pointer flex justify-between items-center">
+                    <span>✨ Barchasi</span>
+                    <i class="fa-solid fa-arrow-right text-xs"></i>
+                </div>`;
+
+            // Qolgan ichki bo'limlar
+            activeSubs.forEach(sub => {
+                subList.innerHTML += `
+                    <div onclick="alert('Kattaqo\\'rg\\'on bozori: ${category.name} -> ${sub.name} tovarlari saralandi.')" class="p-3.5 text-sm font-medium hover:bg-gray-50 active:bg-gray-100 cursor-pointer flex justify-between items-center">
+                        <span>${sub.name}</span>
+                        <i class="fa-solid fa-arrow-right text-gray-300 text-xs"></i>
+                    </div>
+                `;
+            });
+        }
+
+        function backToMainCatalog() {
+            document.getElementById('sub-catalog').classList.add('hidden');
+            document.getElementById('main-catalog').classList.remove('hidden');
+        }
+
+        function switchPage(pageId, buttonElement) {
+            document.querySelectorAll('.page').forEach(page => page.classList.remove('active'));
+            document.getElementById(pageId).classList.add('active');
+
+            document.querySelectorAll('.nav-btn').forEach(btn => {
+                btn.classList.remove('text-purple-700', 'font-semibold');
+                btn.classList.add('text-gray-400');
+            });
+            buttonElement.classList.remove('text-gray-400');
+            buttonElement.classList.add('text-purple-700', 'font-semibold');
+
+            if (pageId !== 'catalog-page') {
+                backToMainCatalog();
+            }
+        }
+
+        // Ilova ishga tushganda bazadan yuklashni boshlash
+        loadCatalogFromSupabase();
+    </script>
+</body>
+</html>
